@@ -8,6 +8,7 @@ import { Web3Module } from './commons/web3/web3.module';
 import { DatabaseModule } from './database/database.module';
 import { PriceModule } from './modules/price/price.module';
 import { IndexerModule } from './modules/indexer/indexer.module';
+import { PositionModule } from './modules/position/position.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { IndexerModule } from './modules/indexer/indexer.module';
     DatabaseModule,
     PriceModule,
     IndexerModule,
+    PositionModule,
   ],
   controllers: [AppController],
   providers: [AppService],
