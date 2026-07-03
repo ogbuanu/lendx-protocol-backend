@@ -40,7 +40,9 @@ describe('LiquidationProcessor.process', () => {
     mockWeb3Service = {
       getLendingPool: jest.fn().mockReturnValue(mockPool),
       getHttpProvider: jest.fn().mockReturnValue({
-        getFeeData: jest.fn().mockResolvedValue({ gasPrice: BigInt(20_000_000_000) }), // 20 gwei
+        getFeeData: jest
+          .fn()
+          .mockResolvedValue({ gasPrice: BigInt(20_000_000_000) }), // 20 gwei
       }),
       getBotSigner: jest.fn().mockReturnValue({ address: BOT_ADDRESS }),
       getLendingPoolAddress: jest.fn().mockReturnValue(POOL_ADDRESS),
@@ -57,7 +59,9 @@ describe('LiquidationProcessor.process', () => {
     // exercise the flow post-approval without needing to stub an approve tx.
     mockErc20 = {
       allowance: jest.fn().mockResolvedValue(ethers.MaxUint256),
-      approve: jest.fn().mockResolvedValue({ wait: jest.fn().mockResolvedValue({}) }),
+      approve: jest
+        .fn()
+        .mockResolvedValue({ wait: jest.fn().mockResolvedValue({}) }),
     };
     contractSpy = jest
       .spyOn(ethers, 'Contract')
@@ -99,8 +103,17 @@ describe('LiquidationProcessor.process', () => {
 
     // bonusEstimateUsd = 180000000000 * 250 / 10000 = 4,500,000,000 ($45)
     // gasCostUsd should be well below that at $2000 ETH / 20 gwei / 200k gas
-    expect(mockPool.liquidate).toHaveBeenCalledWith(WETH, USDC, USER, expect.anything());
-    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith('record-1', 'success', '0xdeadbeef');
+    expect(mockPool.liquidate).toHaveBeenCalledWith(
+      WETH,
+      USDC,
+      USER,
+      expect.anything(),
+    );
+    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith(
+      'record-1',
+      'success',
+      '0xdeadbeef',
+    );
   });
 
   it('unprofitable path: skips the on-chain call and marks the record skipped (not failed)', async () => {
@@ -113,7 +126,10 @@ describe('LiquidationProcessor.process', () => {
     expect(mockPool.liquidate).not.toHaveBeenCalled();
     // A deliberate skip is not a genuine execution failure — must not
     // pollute the 'failed' bucket AnalyticsModule counts.
-    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith('record-1', 'skipped');
+    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith(
+      'record-1',
+      'skipped',
+    );
   });
 
   it('thrown error path: marks the record failed without throwing out of process()', async () => {
@@ -123,14 +139,22 @@ describe('LiquidationProcessor.process', () => {
     });
 
     await expect(processor.process(makeJob())).resolves.toBeUndefined();
-    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith('record-1', 'failed');
+    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith(
+      'record-1',
+      'failed',
+    );
   });
 
   it('thrown error path (gas estimation failure): marks the record failed without throwing', async () => {
-    mockPool.liquidate.estimateGas.mockRejectedValue(new Error('cannot estimate gas'));
+    mockPool.liquidate.estimateGas.mockRejectedValue(
+      new Error('cannot estimate gas'),
+    );
 
     await expect(processor.process(makeJob())).resolves.toBeUndefined();
-    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith('record-1', 'failed');
+    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith(
+      'record-1',
+      'failed',
+    );
     expect(mockPool.liquidate).not.toHaveBeenCalled();
   });
 
@@ -151,9 +175,21 @@ describe('LiquidationProcessor.process', () => {
       expect.objectContaining({ address: BOT_ADDRESS }),
     );
     expect(mockErc20.allowance).toHaveBeenCalledWith(BOT_ADDRESS, POOL_ADDRESS);
-    expect(mockErc20.approve).toHaveBeenCalledWith(POOL_ADDRESS, ethers.MaxUint256);
-    expect(mockPool.liquidate).toHaveBeenCalledWith(WETH, USDC, USER, expect.anything());
-    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith('record-1', 'success', '0xdeadbeef');
+    expect(mockErc20.approve).toHaveBeenCalledWith(
+      POOL_ADDRESS,
+      ethers.MaxUint256,
+    );
+    expect(mockPool.liquidate).toHaveBeenCalledWith(
+      WETH,
+      USDC,
+      USER,
+      expect.anything(),
+    );
+    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith(
+      'record-1',
+      'success',
+      '0xdeadbeef',
+    );
   });
 
   it('allowance already high: does not call approve, but liquidate still proceeds', async () => {
@@ -167,8 +203,17 @@ describe('LiquidationProcessor.process', () => {
 
     expect(mockErc20.allowance).toHaveBeenCalledWith(BOT_ADDRESS, POOL_ADDRESS);
     expect(mockErc20.approve).not.toHaveBeenCalled();
-    expect(mockPool.liquidate).toHaveBeenCalledWith(WETH, USDC, USER, expect.anything());
-    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith('record-1', 'success', '0xdeadbeef');
+    expect(mockPool.liquidate).toHaveBeenCalledWith(
+      WETH,
+      USDC,
+      USER,
+      expect.anything(),
+    );
+    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith(
+      'record-1',
+      'success',
+      '0xdeadbeef',
+    );
   });
 
   it('approval failure: marks the record failed without crashing the worker', async () => {
@@ -178,6 +223,9 @@ describe('LiquidationProcessor.process', () => {
     await expect(processor.process(makeJob())).resolves.toBeUndefined();
 
     expect(mockPool.liquidate).not.toHaveBeenCalled();
-    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith('record-1', 'failed');
+    expect(mockLiquidationRepo.updateStatus).toHaveBeenCalledWith(
+      'record-1',
+      'failed',
+    );
   });
 });

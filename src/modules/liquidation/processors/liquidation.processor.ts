@@ -37,7 +37,8 @@ export class LiquidationProcessor extends WorkerHost {
   }
 
   async process(job: Job): Promise<void> {
-    const { userAddress, debtAsset, collateralAsset, debtUsdEstimate } = job.data;
+    const { userAddress, debtAsset, collateralAsset, debtUsdEstimate } =
+      job.data;
     this.logger.log(`Processing liquidation for ${userAddress}`);
 
     const record = await this.liquidationRepo.createRecord({
@@ -55,7 +56,10 @@ export class LiquidationProcessor extends WorkerHost {
       // The pool pulls debtAsset from the bot wallet via safeTransferFrom,
       // so the bot must have approved the pool as a spender beforehand.
       // Idempotent: skips the approve tx if allowance is already high.
-      await this.ensureAllowance(debtAsset, this.web3Service.getLendingPoolAddress());
+      await this.ensureAllowance(
+        debtAsset,
+        this.web3Service.getLendingPoolAddress(),
+      );
 
       // Estimate gas and check profitability
       const gasEstimate = await pool.liquidate.estimateGas(
@@ -64,7 +68,9 @@ export class LiquidationProcessor extends WorkerHost {
         userAddress,
         ethers.MaxUint256,
       );
-      const gasPrice = (await this.web3Service.getHttpProvider().getFeeData()).gasPrice ?? BigInt(1e9);
+      const gasPrice =
+        (await this.web3Service.getHttpProvider().getFeeData()).gasPrice ??
+        BigInt(1e9);
       const gasCostWei = gasEstimate * gasPrice;
       const ethPrice = await this.priceService.getPrice(WETH_ADDRESS);
       const gasCostUsd = (gasCostWei * ethPrice) / BigInt(1e18);
@@ -74,21 +80,35 @@ export class LiquidationProcessor extends WorkerHost {
       // seized, so the expected bonus is debtUsd * 50% * 5% = debtUsd * 2.5%.
       // debtUsdEstimate comes from the scanner (largest borrow's amountUsd,
       // 8-decimal Chainlink format) — see LiquidationService.scanAndEnqueue.
-      const bonusEstimateUsd = (BigInt(debtUsdEstimate) * BigInt(250)) / BigInt(10000);
+      const bonusEstimateUsd =
+        (BigInt(debtUsdEstimate) * BigInt(250)) / BigInt(10000);
 
       if (!isLiquidationProfitable(bonusEstimateUsd, gasCostUsd)) {
-        this.logger.warn(`Liquidation not profitable for ${userAddress} — skipping`);
+        this.logger.warn(
+          `Liquidation not profitable for ${userAddress} — skipping`,
+        );
         await this.liquidationRepo.updateStatus(record.id, 'skipped');
         return;
       }
 
-      const tx = await pool.liquidate(collateralAsset, debtAsset, userAddress, ethers.MaxUint256);
+      const tx = await pool.liquidate(
+        collateralAsset,
+        debtAsset,
+        userAddress,
+        ethers.MaxUint256,
+      );
       const receipt = await tx.wait();
 
-      await this.liquidationRepo.updateStatus(record.id, 'success', receipt.hash);
+      await this.liquidationRepo.updateStatus(
+        record.id,
+        'success',
+        receipt.hash,
+      );
       this.logger.log(`Liquidated ${userAddress} — tx: ${receipt.hash}`);
     } catch (err) {
-      this.logger.error(`Liquidation failed for ${userAddress}: ${err.message}`);
+      this.logger.error(
+        `Liquidation failed for ${userAddress}: ${err.message}`,
+      );
       await this.liquidationRepo.updateStatus(record.id, 'failed');
     }
   }
@@ -97,11 +117,17 @@ export class LiquidationProcessor extends WorkerHost {
   // pull `tokenAddress` (the debt asset) via safeTransferFrom during
   // liquidate(). Idempotent — only sends an approve tx when the current
   // allowance has fallen below ALLOWANCE_THRESHOLD.
-  private async ensureAllowance(tokenAddress: string, spender: string): Promise<void> {
+  private async ensureAllowance(
+    tokenAddress: string,
+    spender: string,
+  ): Promise<void> {
     const signer = this.web3Service.getBotSigner();
     const token = new ethers.Contract(tokenAddress, ERC20_ABI, signer);
 
-    const currentAllowance: bigint = await token.allowance(signer.address, spender);
+    const currentAllowance: bigint = await token.allowance(
+      signer.address,
+      spender,
+    );
     if (currentAllowance >= ALLOWANCE_THRESHOLD) return;
 
     this.logger.log(`Approving pool ${spender} to spend ${tokenAddress}`);

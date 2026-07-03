@@ -2,6 +2,7 @@ import { AnalyticsService } from '../../src/modules/analytics/services/analytics
 import { PriceSnapshotRepository } from '../../src/modules/analytics/repositories/price-snapshot.repository';
 import { ReserveRepository } from '../../src/modules/indexer/repositories/reserve.repository';
 import { LiquidationRepository } from '../../src/modules/liquidation/repositories/liquidation.repository';
+import { PositionRepository } from '../../src/modules/position/repositories/position.repository';
 import { PriceService } from '../../src/modules/price/services/price.service';
 
 describe('AnalyticsService', () => {
@@ -9,6 +10,7 @@ describe('AnalyticsService', () => {
   let snapshotRepo: jest.Mocked<PriceSnapshotRepository>;
   let reserveRepo: jest.Mocked<ReserveRepository>;
   let liquidationRepo: jest.Mocked<LiquidationRepository>;
+  let positionRepo: jest.Mocked<PositionRepository>;
   let priceService: jest.Mocked<PriceService>;
 
   beforeEach(() => {
@@ -23,6 +25,10 @@ describe('AnalyticsService', () => {
       findRecent: jest.fn(),
       countSince: jest.fn(),
     } as any;
+    positionRepo = {
+      getAssetTotals: jest.fn(),
+      countActiveUsers: jest.fn(),
+    } as any;
     priceService = {
       getPrice: jest.fn(),
       getPrices: jest.fn(),
@@ -32,30 +38,54 @@ describe('AnalyticsService', () => {
       snapshotRepo,
       reserveRepo,
       liquidationRepo,
+      positionRepo,
       priceService,
     );
   });
 
   describe('getSummary', () => {
-    it('computes TVL and totalBorrows in USD across reserves using BigInt math', async () => {
+    it('computes TVL and totalBorrows in USD from PositionRepository asset totals (NOT the stale reserves columns), using BigInt math', async () => {
       const weth = '0xweth';
       const usdc = '0xusdc';
+      // Reserve rows still carry stale/zeroed totalSupply/totalBorrows —
+      // seeded once at indexer startup and never updated. getSummary must
+      // NOT read them; it must read PositionRepository.getAssetTotals
+      // instead. Leaving these at '0' here is the regression guard: if the
+      // implementation reverts to reading reserve.totalSupply/totalBorrows,
+      // tvlUsd/totalBorrowsUsd collapse back to '0' and this test fails.
       reserveRepo.findAll.mockResolvedValue([
         {
           asset: weth,
           symbol: 'WETH',
           decimals: 18,
-          totalSupply: (10n ** 18n).toString(), // 1 WETH
-          totalBorrows: (5n * 10n ** 17n).toString(), // 0.5 WETH
+          totalSupply: '0',
+          totalBorrows: '0',
         } as any,
         {
           asset: usdc,
           symbol: 'USDC',
           decimals: 6,
-          totalSupply: (1000n * 10n ** 6n).toString(), // 1000 USDC
-          totalBorrows: (200n * 10n ** 6n).toString(), // 200 USDC
+          totalSupply: '0',
+          totalBorrows: '0',
         } as any,
       ]);
+
+      positionRepo.getAssetTotals.mockImplementation(async (asset: string) => {
+        if (asset === weth) {
+          return {
+            supplied: (10n ** 18n).toString(), // 1 WETH
+            borrowed: (5n * 10n ** 17n).toString(), // 0.5 WETH
+          };
+        }
+        if (asset === usdc) {
+          return {
+            supplied: (1000n * 10n ** 6n).toString(), // 1000 USDC
+            borrowed: (200n * 10n ** 6n).toString(), // 200 USDC
+          };
+        }
+        return { supplied: '0', borrowed: '0' };
+      });
+      positionRepo.countActiveUsers.mockResolvedValue(7);
 
       // Chainlink-format prices: 8 decimals. WETH = $2000, USDC = $1
       const prices = new Map<string, bigint>([
@@ -76,8 +106,12 @@ describe('AnalyticsService', () => {
 
       expect(result.data?.tvlUsd).toBe(expectedTvl.toString());
       expect(result.data?.totalBorrowsUsd).toBe(expectedBorrows.toString());
+      expect(BigInt(result.data!.tvlUsd)).toBeGreaterThan(0n);
+      expect(BigInt(result.data!.totalBorrowsUsd)).toBeGreaterThan(0n);
       expect(result.data?.liquidations24h).toBe(3);
-      expect(result.data?.activeUsers).toBe(0);
+      expect(result.data?.activeUsers).toBe(7);
+      expect(positionRepo.getAssetTotals).toHaveBeenCalledWith(weth);
+      expect(positionRepo.getAssetTotals).toHaveBeenCalledWith(usdc);
     });
 
     it('defaults missing prices to zero instead of throwing', async () => {
@@ -86,10 +120,15 @@ describe('AnalyticsService', () => {
           asset: '0xmissing',
           symbol: 'MISSING',
           decimals: 18,
-          totalSupply: (10n ** 18n).toString(),
+          totalSupply: '0',
           totalBorrows: '0',
         } as any,
       ]);
+      positionRepo.getAssetTotals.mockResolvedValue({
+        supplied: (10n ** 18n).toString(),
+        borrowed: '0',
+      });
+      positionRepo.countActiveUsers.mockResolvedValue(0);
       priceService.getPrices.mockResolvedValue(new Map());
       liquidationRepo.countSince.mockResolvedValue(0);
 
@@ -188,14 +227,17 @@ describe('AnalyticsService', () => {
   });
 
   describe('snapshotPrices (cron)', () => {
-    it('creates a snapshot per reserve using createSnapshot (not the shadowed create)', async () => {
+    it('creates a snapshot per reserve using createSnapshot (not the shadowed create), with totals sourced from PositionRepository (not the stale reserve columns)', async () => {
       reserveRepo.findAll.mockResolvedValue([
         {
           asset: '0xweth',
           symbol: 'WETH',
           decimals: 18,
-          totalSupply: '1000',
-          totalBorrows: '500',
+          // Stale reserve columns — deliberately different from the
+          // position-derived totals below so this test would fail if the
+          // implementation regressed to reading them.
+          totalSupply: '0',
+          totalBorrows: '0',
           supplyApyBps: 250,
           borrowApyBps: 400,
         } as any,
@@ -203,12 +245,17 @@ describe('AnalyticsService', () => {
           asset: '0xusdc',
           symbol: 'USDC',
           decimals: 6,
-          totalSupply: '2000',
-          totalBorrows: '900',
+          totalSupply: '0',
+          totalBorrows: '0',
           supplyApyBps: 300,
           borrowApyBps: 450,
         } as any,
       ]);
+      positionRepo.getAssetTotals.mockImplementation(async (asset: string) => {
+        if (asset === '0xweth') return { supplied: '1000', borrowed: '500' };
+        if (asset === '0xusdc') return { supplied: '2000', borrowed: '900' };
+        return { supplied: '0', borrowed: '0' };
+      });
       priceService.getPrice
         .mockResolvedValueOnce(200000000000n)
         .mockResolvedValueOnce(100000000n);

@@ -9,6 +9,6 @@ import { AlertProviders } from './providers/alert.providers';
   imports: [DatabaseModule],
   providers: [AlertService, AlertSubscriptionRepository, ...AlertProviders],
   controllers: [AlertController],
-  exports: [AlertService],
+  exports: [AlertService, AlertSubscriptionRepository],
 })
 export class AlertModule {}

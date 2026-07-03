@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { PriceSnapshotRepository } from '../repositories/price-snapshot.repository';
 import { ReserveRepository } from '../../indexer/repositories/reserve.repository';
 import { LiquidationRepository } from '../../liquidation/repositories/liquidation.repository';
+import { PositionRepository } from '../../position/repositories/position.repository';
 import { PriceService } from '../../price/services/price.service';
 import { successResponse, errorResponse } from '../../../commons/utils/helper';
 import { IResponse, IProtocolSummary } from '../../../commons/interfaces';
@@ -17,6 +18,7 @@ export class AnalyticsService {
     private readonly snapshotRepo: PriceSnapshotRepository,
     private readonly reserveRepo: ReserveRepository,
     private readonly liquidationRepo: LiquidationRepository,
+    private readonly positionRepo: PositionRepository,
     private readonly priceService: PriceService,
   ) {}
 
@@ -30,20 +32,28 @@ export class AnalyticsService {
       let totalBorrowsUsd = BigInt(0);
 
       for (const reserve of reserves) {
+        // TVL/borrows must be derived from the `positions` table — the
+        // source of truth the indexer actually maintains — rather than the
+        // `reserves.totalSupply`/`totalBorrows` columns, which are seeded
+        // once at startup as 0 and never updated (see IndexerService).
+        const { supplied, borrowed } = await this.positionRepo.getAssetTotals(
+          reserve.asset,
+        );
         const price = prices.get(reserve.asset) ?? BigInt(0);
         const unit = BigInt(10 ** reserve.decimals);
-        tvlUsd += (BigInt(reserve.totalSupply) * price) / unit;
-        totalBorrowsUsd += (BigInt(reserve.totalBorrows) * price) / unit;
+        tvlUsd += (BigInt(supplied) * price) / unit;
+        totalBorrowsUsd += (BigInt(borrowed) * price) / unit;
       }
 
       const since24h = new Date(Date.now() - 86400_000);
       const liquidations24h = await this.liquidationRepo.countSince(since24h);
+      const activeUsers = await this.positionRepo.countActiveUsers();
 
       return successResponse(
         {
           tvlUsd: tvlUsd.toString(),
           totalBorrowsUsd: totalBorrowsUsd.toString(),
-          activeUsers: 0,
+          activeUsers,
           liquidations24h,
         },
         'Summary fetched',
@@ -82,14 +92,17 @@ export class AnalyticsService {
       const reserves = await this.reserveRepo.findAll();
       for (const reserve of reserves) {
         const price = await this.priceService.getPrice(reserve.asset);
+        const { supplied, borrowed } = await this.positionRepo.getAssetTotals(
+          reserve.asset,
+        );
         await this.snapshotRepo.createSnapshot({
           asset: reserve.asset,
           symbol: reserve.symbol,
           priceUsd: price.toString(),
           supplyApyBps: reserve.supplyApyBps,
           borrowApyBps: reserve.borrowApyBps,
-          totalSupply: reserve.totalSupply,
-          totalBorrows: reserve.totalBorrows,
+          totalSupply: supplied,
+          totalBorrows: borrowed,
         });
       }
     } catch (err) {
