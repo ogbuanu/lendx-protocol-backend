@@ -58,7 +58,7 @@ describe('LiquidationService.scanAndEnqueue', () => {
     expect(mockPositionService.getUserPositions).toHaveBeenCalledWith(USER_CROSS_ASSET);
     expect(mockQueue.add).toHaveBeenCalledTimes(1);
 
-    const [jobName, payload] = mockQueue.add.mock.calls[0];
+    const [jobName, payload, options] = mockQueue.add.mock.calls[0];
     expect(jobName).toBe('liquidate');
     expect(payload).toMatchObject({
       userAddress: USER_CROSS_ASSET,
@@ -67,6 +67,47 @@ describe('LiquidationService.scanAndEnqueue', () => {
       hf: belowThresholdHf.toString(),
       debtUsdEstimate: '180000000000',
     });
+    expect(options).toMatchObject({ jobId: `liquidate:${USER_CROSS_ASSET}` });
+  });
+
+  it('uses a stable per-user jobId across scans so an in-flight liquidation is not re-enqueued (BullMQ dedup)', async () => {
+    // Two independent scans for the same at-risk user must produce jobs
+    // with an identical jobId — that's what lets BullMQ's queue-level
+    // dedup collapse the second add() while the first job is still
+    // waiting/active, preventing concurrent liquidate() calls.
+    mockPositionRepo.findAllBorrowers.mockResolvedValue([
+      { userAddress: USER_CROSS_ASSET, asset: WETH, supplied: (1n * 10n ** 18n).toString(), borrowed: '0' },
+      { userAddress: USER_CROSS_ASSET, asset: USDC, supplied: '0', borrowed: (1800n * 10n ** 6n).toString() },
+    ]);
+
+    const belowThresholdHf = (RAY * 90n) / 100n;
+
+    mockPositionService.getUserPositions.mockResolvedValue({
+      status: true,
+      message: 'ok',
+      data: {
+        userAddress: USER_CROSS_ASSET,
+        supplies: [
+          { asset: WETH, symbol: 'WETH', amount: (1n * 10n ** 18n).toString(), amountUsd: '200000000000', apyBps: 0 },
+        ],
+        borrows: [
+          { asset: USDC, symbol: 'USDC', amount: (1800n * 10n ** 6n).toString(), amountUsd: '180000000000', apyBps: 0 },
+        ],
+        healthFactor: belowThresholdHf.toString(),
+        netApyBps: 0,
+      },
+    });
+
+    await service.scanAndEnqueue();
+    await service.scanAndEnqueue();
+
+    expect(mockQueue.add).toHaveBeenCalledTimes(2);
+    const expectedJobId = `liquidate:${USER_CROSS_ASSET}`;
+    const [, , firstOptions] = mockQueue.add.mock.calls[0];
+    const [, , secondOptions] = mockQueue.add.mock.calls[1];
+    expect(firstOptions).toMatchObject({ jobId: expectedJobId });
+    expect(secondOptions).toMatchObject({ jobId: expectedJobId });
+    expect(firstOptions.jobId).toBe(secondOptions.jobId);
   });
 
   it('does not enqueue a user whose HF is above the threshold', async () => {

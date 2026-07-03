@@ -32,7 +32,7 @@ export class Liquidation {
   txHash: string;
 
   @Column({ type: 'varchar', length: 20, default: 'pending' })
-  status: string; // 'pending' | 'success' | 'failed'
+  status: string; // 'pending' | 'success' | 'failed' | 'skipped'
 
   @CreateDateColumn()
   createdAt: Date;

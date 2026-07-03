@@ -95,6 +95,11 @@ export class LiquidationService {
             backoff: { type: 'exponential', delay: 3000 },
             removeOnComplete: true,
             removeOnFail: 100,
+            // Stable per-user jobId so a slow, tx-confirming liquidation
+            // that's still waiting/active blocks re-enqueue on the next
+            // 15s scan tick — otherwise concurrent liquidate() calls for
+            // the same user spawn, revert, and waste gas.
+            jobId: `liquidate:${userAddress}`,
           },
         );
       }

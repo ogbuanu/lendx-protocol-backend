@@ -12,6 +12,18 @@ import { QUEUES } from '../../../commons/constants';
 // to price gas cost in USD.
 const WETH_ADDRESS = '0x7b79995e5f793A07Bc00c21412e50Ecae098E7f9';
 
+// Minimal human-readable ERC20 ABI — mirrors how PriceService declares a
+// small Chainlink ABI rather than importing a full artifact.
+const ERC20_ABI = [
+  'function allowance(address owner, address spender) view returns (uint256)',
+  'function approve(address spender, uint256 amount) returns (bool)',
+];
+
+// Re-approve once allowance drops below this floor. Using MaxUint256 / 2
+// (rather than exactly 0) tolerates any partial spend without triggering
+// a fresh approval tx on every liquidation.
+const ALLOWANCE_THRESHOLD = ethers.MaxUint256 / 2n;
+
 @Processor(QUEUES.LIQUIDATION_EXECUTE)
 export class LiquidationProcessor extends WorkerHost {
   private readonly logger = new Logger(LiquidationProcessor.name);
@@ -40,6 +52,11 @@ export class LiquidationProcessor extends WorkerHost {
     try {
       const pool = this.web3Service.getLendingPool();
 
+      // The pool pulls debtAsset from the bot wallet via safeTransferFrom,
+      // so the bot must have approved the pool as a spender beforehand.
+      // Idempotent: skips the approve tx if allowance is already high.
+      await this.ensureAllowance(debtAsset, this.web3Service.getLendingPoolAddress());
+
       // Estimate gas and check profitability
       const gasEstimate = await pool.liquidate.estimateGas(
         collateralAsset,
@@ -61,7 +78,7 @@ export class LiquidationProcessor extends WorkerHost {
 
       if (!isLiquidationProfitable(bonusEstimateUsd, gasCostUsd)) {
         this.logger.warn(`Liquidation not profitable for ${userAddress} — skipping`);
-        await this.liquidationRepo.updateStatus(record.id, 'failed');
+        await this.liquidationRepo.updateStatus(record.id, 'skipped');
         return;
       }
 
@@ -74,5 +91,21 @@ export class LiquidationProcessor extends WorkerHost {
       this.logger.error(`Liquidation failed for ${userAddress}: ${err.message}`);
       await this.liquidationRepo.updateStatus(record.id, 'failed');
     }
+  }
+
+  // Ensures the bot wallet has granted the pool a sufficient allowance to
+  // pull `tokenAddress` (the debt asset) via safeTransferFrom during
+  // liquidate(). Idempotent — only sends an approve tx when the current
+  // allowance has fallen below ALLOWANCE_THRESHOLD.
+  private async ensureAllowance(tokenAddress: string, spender: string): Promise<void> {
+    const signer = this.web3Service.getBotSigner();
+    const token = new ethers.Contract(tokenAddress, ERC20_ABI, signer);
+
+    const currentAllowance: bigint = await token.allowance(signer.address, spender);
+    if (currentAllowance >= ALLOWANCE_THRESHOLD) return;
+
+    this.logger.log(`Approving pool ${spender} to spend ${tokenAddress}`);
+    const tx = await token.approve(spender, ethers.MaxUint256);
+    await tx.wait();
   }
 }
