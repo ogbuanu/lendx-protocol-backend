@@ -13,6 +13,8 @@ import { IndexerModule } from './modules/indexer/indexer.module';
 import { PositionModule } from './modules/position/position.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { LiquidationModule } from './modules/liquidation/liquidation.module';
+import { WebsocketModule } from './modules/websocket/websocket.module';
+import { AlertModule } from './modules/alert/alert.module';
 
 @Module({
   imports: [
@@ -45,6 +47,8 @@ import { LiquidationModule } from './modules/liquidation/liquidation.module';
     PositionModule,
     AnalyticsModule,
     LiquidationModule,
+    WebsocketModule,
+    AlertModule,
   ],
   controllers: [AppController],
   providers: [AppService],
