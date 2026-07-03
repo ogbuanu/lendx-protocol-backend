@@ -9,7 +9,7 @@ import {
 @Entity('chain_events')
 @Index(['eventName', 'blockNumber'])
 @Index(['userAddress'])
-@Index(['txHash'], { unique: true })
+@Index(['txHash', 'logIndex'], { unique: true })
 export class ChainEvent {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -28,6 +28,9 @@ export class ChainEvent {
 
   @Column({ type: 'varchar', length: 66 })
   txHash: string;
+
+  @Column({ type: 'integer' })
+  logIndex: number;
 
   @Column({ type: 'integer' })
   blockNumber: number;
