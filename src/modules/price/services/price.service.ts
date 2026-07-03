@@ -19,7 +19,7 @@ const CHAINLINK_ABI = [
   'function latestRoundData() external view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)',
 ];
 
-const PRICE_CACHE_TTL = 30; // seconds
+const PRICE_CACHE_TTL_MS = 30_000; // 30 seconds — cache-manager v7 TTLs are in milliseconds
 const STALENESS_THRESHOLD = 3600; // 1 hour
 
 @Injectable()
@@ -38,7 +38,7 @@ export class PriceService {
     if (cached) return BigInt(cached);
 
     const price = await this.fetchFromChainlink(assetAddress);
-    await this.cache.set(cacheKey, price.toString(), PRICE_CACHE_TTL);
+    await this.cache.set(cacheKey, price.toString(), PRICE_CACHE_TTL_MS);
     return price;
   }
 

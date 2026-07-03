@@ -28,4 +28,18 @@ describe('PriceService', () => {
     const price = await service.getPrice('0xWETH');
     expect(price).toBe(BigInt('200000000000'));
   });
+
+  it('caches the fetched price with a 30s (30_000ms) TTL on cache miss', async () => {
+    mockCache.get.mockResolvedValue(null);
+    mockCache.set.mockResolvedValue(undefined);
+    jest
+      .spyOn(service as any, 'fetchFromChainlink')
+      .mockResolvedValue(BigInt('200000000000'));
+    await service.getPrice('0xWETH');
+    expect(mockCache.set).toHaveBeenCalledWith(
+      'price:0xweth',
+      '200000000000',
+      30_000,
+    );
+  });
 });
