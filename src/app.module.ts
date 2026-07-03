@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { CacheModule } from '@nestjs/cache-manager';
+import { ScheduleModule } from '@nestjs/schedule';
 import { createKeyv } from '@keyv/redis';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -9,10 +10,15 @@ import { DatabaseModule } from './database/database.module';
 import { PriceModule } from './modules/price/price.module';
 import { IndexerModule } from './modules/indexer/indexer.module';
 import { PositionModule } from './modules/position/position.module';
+import { AnalyticsModule } from './modules/analytics/analytics.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    // Registered once, at root — @Cron decorators anywhere in the app
+    // (e.g. AnalyticsService.snapshotPrices) work once this is registered
+    // here. Do not add ScheduleModule.forRoot() to any feature module.
+    ScheduleModule.forRoot(),
     CacheModule.registerAsync({
       isGlobal: true,
       useFactory: (config: ConfigService) => ({
@@ -25,6 +31,7 @@ import { PositionModule } from './modules/position/position.module';
     PriceModule,
     IndexerModule,
     PositionModule,
+    AnalyticsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
